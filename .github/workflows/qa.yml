@@ -1,0 +1,54 @@
+name: QA regression
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium --only-shell
+      - run: python -m unittest -v test_planner
+      - name: Detect defects, verify fixes, run full regression
+        shell: bash
+        run: |
+          status=0
+          python agent.py --build buggy --output ci/baseline || status=$?
+          test "$status" -eq 1
+          baseline=$(find ci/baseline -name report.json -print -quit)
+          python - "$baseline" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as file:
+              report = json.load(file)
+          failed = {row["id"] for row in report["cases"] if row["status"] == "FAIL"}
+          assert failed == {"BILL-02", "GAME-01"}, failed
+          PY
+          python agent.py --build fixed --retest "$baseline" --output ci/retest
+          python agent.py --build fixed --output ci/regression
+      - name: Verify the generated QA plan and its retest
+        shell: bash
+        run: |
+          status=0
+          python autonomous.py --build buggy --output ci/auto-baseline || status=$?
+          test "$status" -eq 1
+          baseline=$(find ci/auto-baseline -name report.json -print -quit)
+          python - "$baseline" <<'PYTEST'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as file:
+              report = json.load(file)
+          failed = [row for row in report["cases"] if row["status"] == "FAIL"]
+          assert len(failed) == 13, failed
+          assert {row["requirement"] for row in failed} == {"GAME", "BILL"}
+          assert report["counts"]["OBSERVED"] == 1
+          PYTEST
+          python autonomous.py --build fixed --retest "$baseline" --output ci/auto-retest
+          python autonomous.py --build fixed --output ci/auto-regression
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-reports
+          path: ci/
