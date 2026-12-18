@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>QA Demo Lab</title>
+<style>
+  body { margin: 40px auto; max-width: 760px; padding: 0 20px; font: 17px system-ui; color: #162a24; background: #f0f7f3; }
+  section { background: white; border-radius: 12px; padding: 20px; margin: 15px 0; }
+  button, input { font: inherit; margin: 3px; padding: 6px 10px; }
+  .track { display: flex; padding: 10px 0; gap: 5px; }
+  .track span { text-align: center; width: 52px; padding: 12px 0; border-radius: 8px; background: #e4efe8; }
+  .track .player { background: #a7e7c4; }
+</style>
+<h1>QA Demo Lab</h1>
+<p>Учебная сборка <strong>__BUILD__</strong></p>
+<section>
+  <h2>Веб-чат</h2>
+  <label>Сообщение <input id="message"></label>
+  <button id="send">Отправить</button>
+  <p id="reply" aria-live="polite"></p>
+</section>
+<section>
+  <h2>Лабиринт</h2>
+  <p>Соберите ключ и дойдите до двери. Управление стрелками.</p>
+  <div class="track" id="track" aria-hidden="true"></div>
+  <p id="state" aria-live="polite"></p>
+  <button id="save">Сохранить</button>
+  <button id="load">Загрузить</button>
+</section>
+<script>
+  const build = "__BUILD__";
+  const get = id => document.getElementById(id);
+  get("send").onclick = async () => {
+    const message = get("message").value.trim();
+    if (!message) return;
+    const response = await fetch("/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "demo", messages: [{ role: "user", content: message }] })
+    });
+    if (!response.ok) {
+      get("reply").textContent = "Ошибка ответа";
+      return;
+    }
+    const result = await response.json();
+    get("reply").textContent = result.choices[0].message.content;
+  };
+
+  let position = 0;
+  let key = false;
+  function show() {
+    get("track").replaceChildren(...Array.from({ length: 5 }, (_, i) => {
+      const tile = document.createElement("span");
+      tile.textContent = i === position ? "●" : i === 2 && !key ? "◆" : i === 4 ? "▣" : "·";
+      if (i === position) tile.className = "player";
+      return tile;
+    }));
+    get("state").textContent = position === 4 ? "Уровень пройден" : `Позиция ${position} · ключ ${key ? "есть" : "нет"}`;
+  }
+  window.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight"].includes(event.key) || event.target.tagName === "INPUT") return;
+    event.preventDefault();
+    let next = Math.max(0, Math.min(4, position + (event.key === "ArrowRight" ? 1 : -1)));
+    if (next === 4 && !key) next = 3;
+    position = next;
+    if (position === 2) key = true;
+    show();
+  });
+  get("save").onclick = () => localStorage.setItem("qa-save", JSON.stringify({ position, key }));
+  get("load").onclick = () => {
+    const saved = JSON.parse(localStorage.getItem("qa-save") || "null");
+    if (saved) {
+      position = saved.position;
+      key = build === "fixed" && saved.key;
+      show();
+    }
+  };
+  show();
+</script>
+</html>
