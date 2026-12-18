@@ -1,0 +1,87 @@
+{
+  "project": "Учебный шлюз и игра",
+  "requirements": [
+    {
+      "id": "MODELS", "type": "http", "title": "Каталог содержит модель demo", "route": "/v1/models",
+      "expect": {"status": 200, "fields": [{"path": ["data", 0, "id"], "equals": "demo"}]}
+    },
+    {
+      "id": "RESP", "type": "http", "title": "Ответ модели", "route": "/v1/chat/completions", "method": "POST",
+      "body": {"model": "demo", "messages": [{"role": "user", "content": "Привет"}]},
+      "expect": {"status": 200, "fields": [{"path": ["choices", 0, "message", "content"], "equals": "Привет"}]}
+    },
+    {
+      "id": "LIMIT", "type": "http", "title": "Сообщение о превышенном лимите", "route": "/v1/chat/completions", "method": "POST",
+      "body": {"model": "limited"}, "expect": {"status": 429, "fields": [{"path": ["error", "code"], "equals": "rate_limit_exceeded"}]}
+    },
+    {
+      "id": "REDEEM", "type": "http", "title": "Пополнение учебного баланса", "route": "/billing/simulate", "method": "POST",
+      "body": {"event": "redeem"}, "expect": {"status": 200, "fields": [{"path": ["before"], "equals": 100}, {"path": ["balance"], "equals": 150}]}
+    },
+    {
+      "id": "REFUND", "type": "http", "title": "Сохранение баланса после ошибки", "route": "/billing/simulate", "method": "POST",
+      "body": {"event": "provider_error"}, "expect": {"status": 200, "fields": [{"path": ["before"], "equals": 100}, {"path": ["balance"], "equals": 100}]}
+    },
+    {
+      "id": "BILL", "type": "http", "title": "Списание за токены", "priority": "Высокий",
+      "route": "/billing/simulate", "method": "POST",
+      "body": {"event": "success", "tokens": {"input": "tokens"}, "currency": {"input": "currency"}},
+      "parameters": {
+        "tokens": {"default": 10, "min": 1, "max": 20, "valid": [5], "invalid": [null, 1.5]},
+        "currency": {"default": "RUB", "valid": ["POINT"], "invalid": ["OTHER"]}
+      },
+      "pairwise": true,
+      "expect": {
+        "status": 200,
+        "fields": [
+          {"path": ["before"], "equals": 100},
+          {"path": ["cost"], "linear": {"input": "tokens", "factor": 2, "offset": 0}},
+          {"path": ["balance"], "linear": {"input": "tokens", "factor": -2, "offset": 100}},
+          {"path": ["currency"], "equals": {"input": "currency"}}
+        ]
+      },
+      "reject": {"status": 422, "fields": [{"path": ["error", "code"], "equals": "invalid_input"}]}
+    },
+    {
+      "id": "CHAT", "type": "browser", "title": "Отправка сообщения в чате",
+      "steps": [
+        {"action": "fill", "selector": "#message", "value": "Привет"},
+        {"action": "click", "selector": "#send"},
+        {"action": "text", "selector": "#reply", "value": "Привет"}
+      ]
+    },
+    {
+      "id": "GAME", "type": "state", "area": "game", "title": "Игровой уровень",
+      "selector": "#state", "initial": "Старт",
+      "states": {
+        "Старт": "Позиция 0 · ключ нет",
+        "Перед ключом": "Позиция 1 · ключ нет",
+        "С ключом": "Позиция 2 · ключ есть",
+        "У двери": "Позиция 3 · ключ есть",
+        "Финиш": "Уровень пройден"
+      },
+      "transitions": [
+        {"id": "LEFT-WALL", "from": "Старт", "to": "Старт", "steps": [{"action": "press", "value": "ArrowLeft"}]},
+        {"id": "FIRST-STEP", "from": "Старт", "to": "Перед ключом", "steps": [{"action": "press", "value": "ArrowRight"}]},
+        {"id": "PICKUP", "from": "Перед ключом", "to": "С ключом", "steps": [{"action": "press", "value": "ArrowRight"}]},
+        {"id": "RESTORE", "from": "С ключом", "to": "С ключом", "steps": [
+          {"action": "click", "selector": "#save"}, {"action": "reload"}, {"action": "click", "selector": "#load"}
+        ]},
+        {"id": "APPROACH", "from": "С ключом", "to": "У двери", "steps": [{"action": "press", "value": "ArrowRight"}]},
+        {"id": "EXIT", "from": "У двери", "to": "Финиш", "steps": [{"action": "press", "value": "ArrowRight"}]}
+      ]
+    },
+    {
+      "id": "DISCOVERY", "type": "browser", "title": "Зафиксировать текст игрового статуса",
+      "area": "game", "steps": [{"action": "observe", "selector": "#state"}]
+    },
+    {
+      "id": "SOUND", "type": "manual", "title": "Оценка игрового звука",
+      "reason": "Нужны сборка со звуком и измеримые требования к звуковым событиям."
+    }
+  ],
+  "coverage_gaps": [
+    "Проверка формата SSE есть в готовом регрессионном наборе agent.py. В профиле пока нет генератора потоковых сценариев.",
+    "Нативной ПК-игре потребуется отдельный адаптер управления сборкой и чтения игрового состояния."
+  ]
+}
